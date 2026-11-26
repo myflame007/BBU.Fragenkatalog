@@ -16,8 +16,11 @@ Package Manager ist **bun** (kein npm/yarn/pnpm).
   Ohne Power-Apps-Host: URL-Parameter `?mock=1` lädt Mock-Klient (IFA `1468`) aus `mockCrmData.json`.
 - `bun run build` - `tsc && vite build` (Typecheck ist Teil des Builds), Output in `dist/`
 - `bun run lint` - ESLint auf `src/`, `--max-warnings 0` (inkl. React-Compiler-Rule)
-- Es gibt **keine Tests** (Playwright ist nur als devDependency eingetragen, keine Specs).
-  Verifikation = `bun run lint` + `bun run build` bzw. manueller Lauf mit `?mock=1`.
+- `bun run test` - vitest (jsdom, Testing Library), Tests in `src/__tests__/`; einzelne Datei:
+  `bunx vitest run src/__tests__/<datei>`. Die generierten Services (`src/generated`) laden das
+  Power-Apps-SDK und müssen in Tests gemockt werden (`vi.mock('../generated', ...)`).
+  Playwright ist nur als devDependency eingetragen, keine Specs.
+- Bekannte Bugs und Lösungsschritte: `BUGS.md` (Vorgehen dort: erst Test, dann Fix).
 - `bun run generate` verweist auf `scripts/generate-datasources.ps1`, das nicht im Repo liegt.
 
 ## Architektur

@@ -1,0 +1,149 @@
+# Bekannte Bugs und Lösungsschritte
+
+Stand: 2026-11-26. Gefunden durch einen Code-Review (Opus-Subagent), die Punkte 1-3 und 6/8 wurden
+am Code bzw. im Katalog nachgeprüft. Vorgehen: **Test-Driven** - erst der fehlschlagende Test,
+dann der Fix, bis alle Tests grün sind (`bun run test`, zusätzlich `bun run lint` und `bun run build`).
+
+Tests liegen in `src/__tests__/` (vitest + jsdom + Testing Library). Bugs 1, 2, 3, 6, 8 sind behoben (noch nicht committet; Katalog-Fixes 1 und 6 stehen noch beim Kunden-Export aus).
+
+| # | Schwere | Titel | Status |
+|---|---------|-------|--------|
+| 1 | kritisch | Sackgasse: Sprungziel `10d.5` fehlt in Kinder-Flows | behoben, Tests grün |
+| 2 | kritisch | „Zurück“ verwirft Antworten des verlassenen Zweigs nicht | behoben, Tests grün |
+| 3 | kritisch | `ABBRUCH`-Ziel wird wie regulärer Abschluss behandelt | behoben, Tests grün |
+| 6 | hoch | Regel `9b.10` ignoriert `9b.5.1` / `9b.6.1` | behoben, Tests grün |
+| 8 | hoch | „Nicht beantwortet“ bei `11.3`/`11.3.1` gilt als Analphabetismus | behoben, Tests grün |
+| 4 | hoch | `replaceGeneralCategories` löscht fremde Datensätze | offen (braucht crmService-Mocks) |
+| 5 | hoch | Felder der Beurteilung werden beim Update nie zurückgesetzt | offen (braucht crmService-Mocks) |
+| 7 | hoch | Altersgate beim Wiederherstellen prüft die Gruppe nicht | offen |
+| 9 | hoch | Datenschutz: `wizard_state` bleibt im `localStorage` | offen |
+| 10 | hoch | `10e.11`/`10e.11.1` in keinem Flow | offen, **fachlich klären** |
+| 11 | hoch | UMF/uUMF: `10c.2.1` = Nein überspringt Block Zwangsehe | offen, **fachlich klären** |
+
+**Hinweis Katalogdaten (1, 6, 10, 11):** `questionCatalog.json` wird aus dem Export des Kunden
+eingepflegt (siehe Skill `katalog-update-dev-deploy`). Korrekturen direkt in der JSON gehen beim
+nächsten Import verloren - die Fixes müssen auch in der Quelle des Kunden nachgezogen werden, oder
+der Import muss sie erneut anwenden. Die Katalog-Konsistenztests (`catalogIntegrity.test.ts`)
+fangen eine Wiederkehr beim Import sofort ab.
+
+---
+
+## Kritisch
+
+### 1. Sackgasse: Sprungziel `10d.5` fehlt in den Kinder-Flows
+
+- **Ort:** `src/data/questionCatalog.json` - Flows `UMF_Kind`, `uUMF_Kind`, `Kind_14plus`, Schritt `10d.2`,
+  `"nein": "10d.5"`. Im Flow existiert nur `10d.5.1`. `flowEngine.getNextStepId` liefert dann `null`,
+  `useWizard` setzt `isComplete=true`.
+- **Auslöser:** Kind_14plus mit `10d.1`=Nein und `10d.2`=Nein (Normalfall). Bei UMF/uUMF zusätzlich `10c.2.1`=Ja.
+- **Auswirkung:** Wizard springt zur Zusammenfassung. `10d.6.1` (Zwangsehe), `11.3.1`, `11.2.1` und alle
+  `12.x` werden nie gefragt, der unvollständige Stand wird gespeichert.
+- **Lösung:**
+  1. In den drei Flows das Ziel `10d.2.nein` auf `10d.5.1` ändern.
+  2. Optional: `getNextStepId` soll ein Ziel, das nicht im Flow der Gruppe liegt, nicht still als Ende werten (Fehler/Warnung).
+  3. Fix beim Kunden-Export nachziehen (siehe Hinweis oben).
+- **Tests:** `catalogIntegrity.test.ts` (alle Sprungziele existieren; `10d.2`→Nein führt weiter).
+
+### 2. „Zurück“ verwirft Antworten des verlassenen Zweigs nicht
+
+- **Ort:** `src/hooks/useWizard.ts` - `handleBack` setzt nur `history`/`currentStepId` zurück, `answers` bleibt;
+  `calculateAssessments` wertet alle gespeicherten Antworten aus.
+- **Auslöser:** `5.2`=Ja, `5.3`..`5.5`=Ja, zurück zu `5.2`, auf Nein ändern (Sprung zu `7.1`).
+  `5.8`/`5.9` bleiben true. Analog UMF: `11f.2`=Ja, `5.2.1`=Ja, zurück, `11f.2`=Nein → `cat_5` bleibt.
+- **Auswirkung:** Kategorien (z.B. „5. LGBTI“, ggf. „Medizinische Beurteilung notwendig“) werden im Dataverse
+  angelegt, obwohl der Pfad verworfen wurde. Gilt für jede Sektion.
+- **Lösung:**
+  1. Beim Beantworten eines Schritts alle Antworten verwerfen, die nicht mehr auf dem gegangenen Pfad liegen
+     (z.B. Antworten von Schritten, die in der bisherigen `history` **nach** dem neu beantworteten Schritt kamen).
+  2. Antworten *vor* dem geänderten Schritt und die Antwort des Schritts selbst bleiben erhalten.
+  3. `assessments`/`qualities` leiten sich weiter nur aus `answers` ab (kein zweiter Filter nötig).
+- **Tests:** `useWizard.test.ts` (verlassener Zweig wird verworfen; frühere Antworten bleiben erhalten).
+
+### 3. `ABBRUCH`-Ziel wird wie regulärer Abschluss behandelt
+
+- **Ort:** `src/services/flowEngine.ts` (`ABBRUCH` → `null` = „fertig“), `src/components/AssessmentComplete.tsx`
+  (`isAbbruch` erkennt nur die Button-Antwort `'Abbruch'`), `src/services/assessmentEngine.ts`
+  (`0.4`: `if (getAnswerValue(answers, "0.4"))` prüft nur auf Vorhandensein).
+- **Auslöser:** Zustimmung verweigert (`0.1`, `0.1a`, `01.1` oder `0.4` = Nein).
+- **Auswirkung:** „Die Beurteilung ist abgeschlossen“ mit Speichern-Button. Beim Speichern: letzte Beurteilung
+  bekommt „durchgeführt am heute“, ein vorheriges `ava_bbu_zustimmung=true` bleibt, bestehende Kategorien werden
+  ersetzt. Bei Kind_FAM mit `0.4`=Nein entsteht sogar `cat_1a`.
+- **Lösung:**
+  1. `calculateAssessments`: `cat_1a` bei `0.4` nur bei `=== "Ja"` setzen.
+  2. Verweigerte Zustimmung (Antwort, deren Flow-Ziel `ABBRUCH` ist) wie die Abbruch-Ansicht behandeln: Titel
+     „Gespräch abgebrochen“, **kein** Speichern-Button, kein Submit. Ableitung z.B. über einen Helfer in
+     `flowEngine.ts` (Antworten + Gruppe → wurde ein `ABBRUCH`-Ziel erreicht?), den `AssessmentComplete`
+     nutzt. Props von `AssessmentComplete` bleiben kompatibel.
+- **Tests:** `assessmentEngine.test.ts` (`cat_1a`), `AssessmentComplete.test.tsx` (alle 8 Zustimmungsfragen).
+
+---
+
+## Hoch (Tests in dieser Runde)
+
+### 6. Regel `9b.10` ignoriert `9b.5.1` / `9b.6.1`
+
+- **Ort:** `src/data/questionCatalog.json` - Frage `9b.10`, `rule`, Teilregel `range 9b.1-9b.6` (`prefix "9b."`).
+  Bei 9a wurden die `.1`-Varianten ergänzt, bei 9b fehlen sie.
+- **Auswirkung:** Kinder (UMF/uUMF/14+) mit `9b.6.1`=Ja („Hörst du Stimmen / bist verwirrt?“) lösen keine
+  psychologische Einschätzung aus; Erwachsene schon.
+- **Lösung:** Die Teilregel auf `ids` umstellen und `9b.1`..`9b.6`, `9b.5.1`, `9b.6.1` aufnehmen
+  (analog zur 9a-Teilregel). Fix auch beim Kunden-Export nachziehen.
+- **Tests:** `assessmentEngine.test.ts` (`9b.10`).
+
+### 8. „Nicht beantwortet“ bei `11.3`/`11.3.1` gilt als Analphabetismus
+
+- **Ort:** `src/services/assessmentEngine.ts` - `getAnswerValue` mappt „Nicht beantwortet“ auf „Nein“; bei
+  `11.3`/`11.3.1` ist „Nein“ der Befund (`assessments.sonstiges`).
+- **Auswirkung:** Kategorie „Sonstiges“ (Analphabetismus) wird angelegt, obwohl nicht geantwortet wurde.
+- **Lösung:** Für `11.3`/`11.3.1` den Rohwert prüfen (`=== "Nein"` auf der echten Antwort, nicht auf dem
+  gemappten Wert). Sonst keine Änderung am N.B.-Mapping.
+- **Tests:** `assessmentEngine.test.ts` (11.3 / 11.3.1).
+
+---
+
+## Hoch (offen, nächste Runde)
+
+### 4. `replaceGeneralCategories` löscht fremde Datensätze
+`src/services/crmService.ts` (~Z. 607). Löscht auch Datensätze, die die App nicht verwaltet
+(„Psychische Einschätzung“ aus dem CMS, manuell erfasste „Allgemeine Beurteilung“-Kategorien). Mit Löschrecht
+gehen Fachdaten verloren, ohne Löschrecht scheitert jeder Submit nach bereits erfolgtem Update des Elterndatensatzes.
+**Lösung:** nur löschen, wenn `ava_bbu_typ = AllgemeineBeurteilung` **und** `ava_bbu_kategorie` in den Werten
+von `CATEGORY_ID_MAP` liegt. Test mit gemockten `Ava_bbu_bedurfniskategoriesService`/`...Beurteilung...Service`.
+
+### 5. Felder der Beurteilung werden beim Update nie zurückgesetzt
+`src/services/crmService.ts` (~Z. 563-585, `buildAssessmentUpdate`). `ava_bbu_medbeurteilungnotwendig`,
+`ava_bbu_psycheinschatzungsbedarffestgestell`, `ava_bbu_zustimmung` werden nur gesetzt, wenn wahr. Alte Werte
+bleiben bei erneutem Submit stehen. **Lösung:** beim Update explizit `null`/`false` schreiben.
+
+### 7. Altersgate beim Wiederherstellen prüft die Gruppe nicht
+`src/App.tsx` (~Z. 166-174). Beim Wiederherstellen aus `wizard_state` fehlt die Prüfung
+`groupId === 'Kind_FAM_ARM_K_ARF_K_UMF_K'` (vorhanden in ~Z. 203). 14-17-jährige UMF/uUMF landen im
+Eltern-oder-direkt-Dialog; „direkt“ wechselt auf `Kind_14plus` → `cat_1a` statt `cat_1b`.
+**Lösung:** gleiche Gruppenprüfung; gespeicherten Stand mit gewählter Gruppe direkt fortsetzen.
+
+### 9. Datenschutz: `wizard_state` bleibt im `localStorage`
+`src/hooks/useWizard.ts`, `src/App.tsx` (~Z. 165, `!urlId || savedId === urlId`). Der Zustand wird nach Speichern
+und nach „Abbrechen“ nicht gelöscht; ohne `contactId` in der URL wird der letzte Klient samt Antworten
+wiederhergestellt (mit `beurteilungId` aus der URL kann der Submit in eine fremde Beurteilung schreiben).
+**Lösung:** nach erfolgreichem Submit und bei Abbruch löschen; nur bei exakt passender Kontakt-ID wiederherstellen;
+optional `sessionStorage`.
+
+### 10. `10e.11`/`10e.11.1` stehen in keinem Flow - fachlich klären
+`10e.13` („Psychologische Betreuung empfohlen“) kann nie true werden. Frage nach `10e.10` (Erwachsene) bzw.
+`10e.11.1` (Kinder) einfügen - **erst fachlich bestätigen**, ob das gewollt ist.
+
+### 11. UMF/uUMF: `10c.2.1` = Nein überspringt den Block Zwangsehe - fachlich klären
+`questionCatalog.json` (UMF_Kind, uUMF_Kind): `"nein": "10d.7"`; Kind_14plus → `10c.7`, Erwachsene → `10d.2`.
+Ziel evtl. `10d.1`. **Erst fachlich bestätigen.**
+
+---
+
+## Unbestätigt (zu prüfen)
+
+- `1b.14` zählt „Nein“ auch bei `1b.11`/`1b.12` (dort bedeutet Nein „kein Risiko“) → Risiko würde fast immer gesetzt.
+- `0.3a` (Zustimmung der Eltern) steht in keinem Flow → `ava_bbu_zustimmung` wird bei Kind_FAM nie gesetzt.
+- Ohne `beurteilungId` aktualisiert `submitAssessment` immer die letzte Beurteilung des Kontakts (egal wie alt/Status).
+- `submitAssessment` prüft nicht, ob `beurteilungId` zur `contactId` gehört.
+- Löschen dann Anlegen ohne Transaktion: scheitert ein `create`, fehlen Kategorien bis zum nächsten Speichern.
+- Gruppe UMF wird unabhängig vom Alter immer `UMF_Kind`, auch ab 18.
+- Schneller Doppelklick auf Ja/Nein kann die nächste Frage mitbeantworten (keine Sperre am Antwort-Button).
