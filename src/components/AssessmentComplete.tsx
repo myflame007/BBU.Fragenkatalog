@@ -5,6 +5,7 @@ import catalogData from '../data/questionCatalog.json';
 import config from '../data/config.json';
 import { cn } from '../utils/cn';
 import { prepareExportData } from '../utils/reportUtils';
+import { hasReachedAbbruch } from '../services/flowEngine';
 
 const catalog = catalogData as any;
 
@@ -33,7 +34,9 @@ export const AssessmentComplete: React.FC<Props> = ({ answers, assessments, qual
       .catch(() => setFamilyMembers([]));
   }, [clientData?.familyId, clientData?.id]);
 
-  const isAbbruch = Object.values(answers).some(a => a.answer === 'Abbruch');
+  // Abbruch per Button oder über ein ABBRUCH-Ziel im Flow (z.B. verweigerte Zustimmung)
+  const isAbbruch = Object.values(answers).some(a => a.answer === 'Abbruch') ||
+    (!!clientData && hasReachedAbbruch(clientData.groupId, answers));
 
   const handleSubmit = async () => {
     if (submitLockRef.current) return;

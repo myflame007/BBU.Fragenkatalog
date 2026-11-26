@@ -124,8 +124,13 @@ export const useWizard = (initialData: ClientData | null) => {
     if (!question) return;
 
     const text: any = question.text;
+    // Antworten des verlassenen Zweigs verwerfen: nach "Zurück" enthält history nur die Schritte
+    // vor dem aktuellen, alle anderen Antworten stammen von Schritten danach
+    const keptAnswers = Object.fromEntries(
+      Object.entries(answers).filter(([id]) => history.includes(id))
+    );
     const newAnswers = {
-      ...answers,
+      ...keptAnswers,
       [question.id]: {
         questionId: question.id,
         text: text[clientData.language] || text['de'],

@@ -192,7 +192,7 @@ export const calculateAssessments = (answers: Record<string, any>, clientData?: 
   // Special "Immediate" categories creation based on consent/trigger questions
   // 1a: Accompanied Minor (Kind_FAM_ARM_K_ARF_K_UMF_K triggered by 0.4, or Kind_14plus triggered by 01.1)
   if (clientData?.groupId === "Kind_FAM_ARM_K_ARF_K_UMF_K") {
-    if (getAnswerValue(answers, "0.4")) assessments["cat_1a"] = true;
+    if (getAnswerValue(answers, "0.4") === "Ja") assessments["cat_1a"] = true;
   }
   if (clientData?.groupId === "Kind_14plus") {
     if (getAnswerValue(answers, "01.1") === "Ja") assessments["cat_1a"] = true;
@@ -297,11 +297,12 @@ export const calculateAssessments = (answers: Record<string, any>, clientData?: 
   });
 
   // Ensure 11.3 and 11.3.1 are always checked even if not type 'Bewertung'
-  if (getAnswerValue(answers, "11.3") === "Nein") {
+  // Rohwert prüfen: "Nein" ist hier der Befund, "Nicht beantwortet" darf keinen Befund erzeugen
+  if (answers["11.3"]?.answer === "Nein") {
     assessments["11.3"] = true;
     assessments["sonstiges"] = true;
   }
-  if (getAnswerValue(answers, "11.3.1") === "Nein") {
+  if (answers["11.3.1"]?.answer === "Nein") {
     assessments["11.3.1"] = true;
     assessments["sonstiges"] = true;
   }
