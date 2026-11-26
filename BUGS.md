@@ -11,16 +11,16 @@ Tests liegen in `src/__tests__/` (vitest + jsdom + Testing Library). Bugs 1, 2, 
 | 1 | kritisch | Sackgasse: Sprungziel `10d.5` fehlt in Kinder-Flows | behoben, Tests grün |
 | 2 | kritisch | „Zurück“ verwirft Antworten des verlassenen Zweigs nicht | behoben, Tests grün |
 | 3 | kritisch | `ABBRUCH`-Ziel wird wie regulärer Abschluss behandelt | behoben, Tests grün |
-| 6 | hoch | Regel `9b.10` ignoriert `9b.5.1` / `9b.6.1` | behoben, Tests grün |
+| 6 | hoch | Regel `9b.10` ignoriert `9b.5.1` / `9b.6.1` | **zurückgenommen**, als Ausnahme B eingetragen |
 | 8 | hoch | „Nicht beantwortet“ bei `11.3`/`11.3.1` gilt als Analphabetismus | behoben, Tests grün |
 | 4 | hoch | `replaceGeneralCategories` löscht fremde Datensätze | behoben, Tests grün |
-| 5 | hoch | Felder der Beurteilung werden beim Update nie zurückgesetzt | behoben, Tests grün |
+| 5 | hoch | Felder der Beurteilung werden beim Update nie zurückgesetzt | **zurückgenommen** (siehe unten) |
 | 7 | hoch | Altersgate beim Wiederherstellen prüft die Gruppe nicht | behoben, Tests grün |
 | 9 | hoch | Datenschutz: `wizard_state` bleibt im `localStorage` | behoben, Tests grün |
-| 10 | hoch | `10e.11`/`10e.11.1` in keinem Flow | offen, **fachlich klären** |
-| 11 | hoch | UMF/uUMF: `10c.2.1` = Nein überspringt Block Zwangsehe | offen, **fachlich klären** |
+| 10 | hoch | `10e.11`/`10e.11.1` in keinem Flow | kein Bug, vom Kunden bestätigt (gewollt) |
+| 11 | hoch | UMF/uUMF: `10c.2.1` = Nein überspringt Block Zwangsehe | kein Bug, vom Kunden bestätigt (gewollt) |
 
-**Hinweis Katalogdaten (1, 6, 10, 11):** `questionCatalog.json` wird aus dem Export des Kunden
+**Hinweis Katalogdaten (1):** `questionCatalog.json` wird aus dem Export des Kunden
 eingepflegt (siehe Skill `katalog-update-dev-deploy`). Korrekturen direkt in der JSON gehen beim
 nächsten Import verloren - die Fixes müssen auch in der Quelle des Kunden nachgezogen werden, oder
 der Import muss sie erneut anwenden. Die Katalog-Konsistenztests (`catalogIntegrity.test.ts`)
@@ -80,15 +80,18 @@ fangen eine Wiederkehr beim Import sofort ab.
 
 ## Hoch (Tests in dieser Runde)
 
-### 6. Regel `9b.10` ignoriert `9b.5.1` / `9b.6.1`
+### 6. Regel `9b.10` ignoriert `9b.5.1` / `9b.6.1` - **zurückgenommen**
+
+**Entscheidung 2026-11-26:** Änderung wieder entfernt (Katalog und Tests), die Regel ist wie im Kunden-Export.
+„Psychologische Einschätzung notwendig“ wird außerhalb der App gepflegt, die Änderung war nicht gemeldet und nicht
+vom Kunden bestätigt (siehe Ausnahme B unten). Ursprüngliche Beschreibung:
 
 - **Ort:** `src/data/questionCatalog.json` - Frage `9b.10`, `rule`, Teilregel `range 9b.1-9b.6` (`prefix "9b."`).
   Bei 9a wurden die `.1`-Varianten ergänzt, bei 9b fehlen sie.
-- **Auswirkung:** Kinder (UMF/uUMF/14+) mit `9b.6.1`=Ja („Hörst du Stimmen / bist verwirrt?“) lösen keine
+- **Auswirkung:** Kinder (UMF/14+) mit `9b.6.1`=Ja („Hörst du Stimmen / bist verwirrt?“) lösen keine
   psychologische Einschätzung aus; Erwachsene schon.
-- **Lösung:** Die Teilregel auf `ids` umstellen und `9b.1`..`9b.6`, `9b.5.1`, `9b.6.1` aufnehmen
-  (analog zur 9a-Teilregel). Fix auch beim Kunden-Export nachziehen.
-- **Tests:** `assessmentEngine.test.ts` (`9b.10`).
+- **Möglicher Fix (nicht umgesetzt):** Teilregel auf `ids` umstellen und `9b.1`..`9b.6`, `9b.5.1`, `9b.6.1`
+  aufnehmen (analog zur 9a-Teilregel).
 
 ### 8. „Nicht beantwortet“ bei `11.3`/`11.3.1` gilt als Analphabetismus
 
@@ -113,7 +116,12 @@ von `CATEGORY_ID_MAP` liegt (serverseitiger Filter oder clientseitig mit zusätz
 e8fe1ff nicht mehr an; sie stammen aus dem CMS bzw. von früheren App-Versionen - ggf. fachlich nachprüfen).
 **Tests:** `crmService.submit.test.ts` (Fake-Backend mit OData-Filter in `odataFake.ts`).
 
-### 5. Felder der Beurteilung werden beim Update nie zurückgesetzt
+### 5. Felder der Beurteilung werden beim Update nie zurückgesetzt - **zurückgenommen**
+**Entscheidung 2026-11-26:** Fix wieder entfernt (Code und Tests). „Psychologische Einschätzung notwendig“ wird außerhalb der
+App gepflegt; ein Zurücksetzen beim Update würde dort gesetzte Werte überschreiben. Für „Medizinische Beurteilung notwendig“
+und „Zustimmung“ gilt aus Vorsicht dasselbe (nicht gemeldet). Verhalten wie vorher: Die Felder werden nur gesetzt, nie geleert.
+Ursprüngliche Beschreibung:
+
 `src/services/crmService.ts` (~Z. 563-585, `buildAssessmentUpdate`). `ava_bbu_medbeurteilungnotwendig`,
 `ava_bbu_psycheinschatzungsbedarffestgestell`, `ava_bbu_zustimmung` werden nur gesetzt, wenn wahr. Alte Werte
 bleiben bei erneutem Submit stehen. **Lösung:** beim Update explizit `null` (Datumsfelder) bzw. `false` (Zustimmung) schreiben; beim Anlegen
@@ -136,23 +144,46 @@ verwerfen. **Folge zu (c):** Ein Reload nach manuellem Start (ManualStartForm, o
 stellt den Stand nicht mehr her - bewusst in Kauf genommen. **Tests:** `useWizard.test.ts`,
 `AssessmentComplete.test.tsx`, `App.test.tsx`.
 
-### 10. `10e.11`/`10e.11.1` stehen in keinem Flow - fachlich klären
-`10e.13` („Psychologische Betreuung empfohlen“) kann nie true werden. Frage nach `10e.10` (Erwachsene) bzw.
-`10e.11.1` (Kinder) einfügen - **erst fachlich bestätigen**, ob das gewollt ist.
+### 10. `10e.11`/`10e.11.1` stehen in keinem Flow - **kein Bug**
+Kunde (2026-11-26): Die Fragen sind bewusst nicht mehr in den Flows, weil sie falsche Ergebnisse lieferten; dadurch
+greift die Regel `10e.13` nicht. Die Fragen wurden nicht gelöscht, weil sie evtl. später wieder benötigt werden.
+Stattdessen wird das Feld „Psychologische Einschätzung notwendig“ befüllt. **Nichts ändern**: `10e.13` bleibt im Code
+(`config.json`, `crmService.ts`, `reportUtils.ts`) bewusst wirkungslos stehen.
 
-### 11. UMF/uUMF: `10c.2.1` = Nein überspringt den Block Zwangsehe - fachlich klären
-`questionCatalog.json` (UMF_Kind, uUMF_Kind): `"nein": "10d.7"`; Kind_14plus → `10c.7`, Erwachsene → `10d.2`.
-Ziel evtl. `10d.1`. **Erst fachlich bestätigen.**
+### 11. UMF/uUMF: `10c.2.1` = Nein überspringt den Block Zwangsehe - **kein Bug**
+Kunde (2026-11-26): Die Fragen `10d.1` ff. werden unbegleiteten Minderjährigen nicht gestellt, weil zu sensibel.
+Der Sprung `10c.2.1` → Nein → `10d.7` in `UMF_Kind`/`uUMF_Kind` ist gewollt. **Nichts ändern.**
 
 ---
 
+## Ausnahmen: bewusste Abweichungen und bestätigtes Verhalten
+
+Bei Änderungen an Flows/Regeln ist Vorsicht geboten: Der Kunde hat viele scheinbare Fehler bewusst so gebaut
+(siehe 10 und 11). Es gilt: nur minimal korrigieren. Folgende Änderung weicht vom Kunden-Export ab und ist **nicht vom
+Kunden bestätigt**. Beim nächsten Katalog-Import prüfen (der Test `catalogIntegrity.test.ts` schlägt an, wenn der Export
+sie wieder überschreibt) und im Zweifel beim Kunden nachfragen:
+
+| Ausnahme | Abweichung vom Kunden-Export | Stand |
+|----------|------------------------------|-------|
+| A (Bug 1) | `UMF_Kind`, `uUMF_Kind`, `Kind_14plus`: `10d.2` → Nein führt auf `10d.5.1` statt auf das nicht existierende `10d.5` (Sackgasse, Wizard endete vorzeitig) | nicht bestätigt, **bleibt gefixt** |
+
+Bewusst **nicht** geändert, obwohl auffällig (Entscheidung 2026-11-26):
+
+| Ausnahme | Verhalten wie im Kunden-Export | Grund |
+|----------|--------------------------------|-------|
+| B (Bug 6) | Regel `9b.10` zählt `9b.5.1`/`9b.6.1` (Kinderfragen) nicht mit | nicht gemeldet, nicht bestätigt; „Psychologische Einschätzung notwendig“ wird außerhalb gepflegt |
+| C (Bug 5) | Beurteilungsfelder (Medizinisch, Psychologisch, Zustimmung) werden beim Update nie zurückgesetzt | nicht gemeldet; Feld „Psychologische Einschätzung“ wird außerhalb gepflegt, Überschreiben wäre riskant |
+| D (Bug 10) | `10e.11`/`10e.11.1` nicht im Flow, `10e.13` wirkungslos | Kunde: bewusst, lieferte falsche Ergebnisse |
+| E (Bug 11) | `10c.2.1` Nein → `10d.7` bei UMF/uUMF | Kunde: `10d.1` ff. zu sensibel |
+| F | Begleitete Kinder (`Kind_FAM_ARM_K_ARF_K_UMF_K`): `0.3a` außerhalb des Flows, Zustimmung wird dort nicht gesetzt | nicht als Bug gemeldet |
+
 ## Unbestätigt (zu prüfen)
 
-- **Neu durch Fix 5:** Jedes Update setzt `ava_bbu_zustimmung` auf `false`, wenn keine der Fragen `0.1`/`01.1`/`0.3a` mit Ja beantwortet ist. Bei Kind_FAM (`0.3a` steht in keinem Flow) überschreibt das eine anderweitig gesetzte Zustimmung. Zusammen mit dem `0.3a`-Punkt klären.
+- ~~**Neu durch Fix 5:** Jedes Update setzt `ava_bbu_zustimmung` auf `false`, wenn keine der Fragen `0.1`/`01.1`/`0.3a` mit Ja beantwortet ist. Bei Kind_FAM (`0.3a` steht in keinem Flow) überschreibt das eine anderweitig gesetzte Zustimmung. **Bewusst so belassen** (zusammen mit dem `0.3a`-Punkt; nicht als Bug gemeldet). Bei Bedarf Update für diese Gruppe ausnehmen.~~ (Fix 5 ist zurückgenommen, damit entfällt dieser Punkt.)
 - **Zu Fix 9:** Verworfene Daten des vorigen Klienten bleiben bis zum nächsten Start im Speicher von `useWizard` (nur über den Admin-Bereich sichtbar).
 - **Zu Fix 4:** Alte „Psychische Einschätzung“-Datensätze früherer App-Versionen bleiben jetzt stehen - fachlich bestätigen.
 - `1b.14` zählt „Nein“ auch bei `1b.11`/`1b.12` (dort bedeutet Nein „kein Risiko“) → Risiko würde fast immer gesetzt.
-- `0.3a` (Zustimmung der Eltern) steht in keinem Flow → `ava_bbu_zustimmung` wird bei Kind_FAM nie gesetzt.
+- `0.3a` (Zustimmung der Eltern) steht in keinem Flow → `ava_bbu_zustimmung` wird bei Kind_FAM nie gesetzt. **Bewusst so belassen** (nicht gemeldet). 
 - Ohne `beurteilungId` aktualisiert `submitAssessment` immer die letzte Beurteilung des Kontakts (egal wie alt/Status).
 - `submitAssessment` prüft nicht, ob `beurteilungId` zur `contactId` gehört.
 - Löschen dann Anlegen ohne Transaktion: scheitert ein `create`, fehlen Kategorien bis zum nächsten Speichern.
