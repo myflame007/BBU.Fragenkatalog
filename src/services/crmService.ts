@@ -541,9 +541,8 @@ async function getSiteIdForSubmit(
 type AssessmentUpsertData = {
   ava_name: string;
   ava_bbu_allgemeinebeurteilungdurchgefuhrtam: string;
-  // null/false nur beim Update (Zurücksetzen), beim Anlegen werden die Felder weggelassen
-  ava_bbu_medbeurteilungnotwendig?: string | null;
-  ava_bbu_psycheinschatzungsbedarffestgestell?: string | null;
+  ava_bbu_medbeurteilungnotwendig?: string;
+  ava_bbu_psycheinschatzungsbedarffestgestell?: string;
   ava_bbu_zustimmung?: boolean;
   'ava_bbu_Klient@odata.bind'?: string;
   'ava_bbu_Standort@odata.bind'?: string;
@@ -563,9 +562,6 @@ function buildAssessmentUpdate(
 
   if (payload.assessments['5.9'] || payload.assessments['10a.9']) {
     update.ava_bbu_medbeurteilungnotwendig = today;
-  } else if (!isCreate) {
-    // Beim Update alte Werte einer früheren Speicherung zurücksetzen
-    update.ava_bbu_medbeurteilungnotwendig = null;
   }
 
   if (
@@ -575,8 +571,6 @@ function buildAssessmentUpdate(
     payload.assessments['10e.13']
   ) {
     update.ava_bbu_psycheinschatzungsbedarffestgestell = today;
-  } else if (!isCreate) {
-    update.ava_bbu_psycheinschatzungsbedarffestgestell = null;
   }
 
   // Zustimmungsfragen schliessen sich je nach Flow gegenseitig aus (0.1 = Erwachsene,
@@ -588,8 +582,6 @@ function buildAssessmentUpdate(
     payload.answers['0.3a']?.answer === 'Ja'
   ) {
     update.ava_bbu_zustimmung = true;
-  } else if (!isCreate) {
-    update.ava_bbu_zustimmung = false;
   }
 
   // Question 0.1a selection -> lookup to contact

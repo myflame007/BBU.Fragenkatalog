@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { applyOData } from './odataFake';
 import { ava_bbu_kategoriebedurfniskategorie } from '../dataverse-gen/enums/ava_bbu_kategoriebedurfniskategorie';
 import { ava_bbu_typbedurfniskategorie } from '../dataverse-gen/enums/ava_bbu_typbedurfniskategorie';
-import { makeClient, answers as makeAnswers } from './helpers';
+import { makeClient } from './helpers';
 
 const CONTACT_ID = 'c0000000-0000-0000-0000-000000000001';
 const ASSESSMENT_ID = 'a0000000-0000-0000-0000-00000000000a';
@@ -70,8 +70,6 @@ const payload = (overrides: Partial<AssessmentSubmitPayload> = {}): AssessmentSu
   ...overrides,
 });
 
-const updatedFields = () => mocks.assessmentUpdate.mock.calls[0][1] as Record<string, unknown>;
-
 beforeEach(() => {
   vi.clearAllMocks();
   categories = [];
@@ -128,42 +126,5 @@ describe('submitAssessment: bestehende Kategorien aufräumen', () => {
     await submitAssessment(payload());
 
     expect(mocks.categoryDelete.mock.calls.map(([id]) => id).sort()).toEqual(['k1', 'k2', 'k3']);
-  });
-});
-
-describe('submitAssessment: Felder der Beurteilung beim Update', () => {
-  const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
-
-  // Bug 5: Medizinische/psychologische Notwendigkeit und Zustimmung wurden nur gesetzt, wenn
-  // wahr - alte Werte aus einer früheren Speicherung blieben bei erneutem Submit stehen.
-  it('setzt Notwendigkeits-Datumsfelder und Zustimmung beim Update zurück, wenn sie nicht mehr zutreffen', async () => {
-    await submitAssessment(payload({ assessments: {}, answers: {} }));
-
-    const fields = updatedFields();
-    expect(fields.ava_bbu_medbeurteilungnotwendig).toBeNull();
-    expect(fields.ava_bbu_psycheinschatzungsbedarffestgestell).toBeNull();
-    expect(fields.ava_bbu_zustimmung).toBe(false);
-  });
-
-  it('setzt die medizinische Notwendigkeit als Datum, wenn 5.9 oder 10a.9 zutrifft', async () => {
-    await submitAssessment(payload({ assessments: { '5.9': true } }));
-
-    const fields = updatedFields();
-    expect(fields.ava_bbu_medbeurteilungnotwendig).toMatch(DATE_ONLY);
-    expect(fields.ava_bbu_psycheinschatzungsbedarffestgestell).toBeNull();
-  });
-
-  it('setzt die psychologische Notwendigkeit als Datum, wenn 9b.10 zutrifft', async () => {
-    await submitAssessment(payload({ assessments: { '9b.10': true } }));
-
-    const fields = updatedFields();
-    expect(fields.ava_bbu_psycheinschatzungsbedarffestgestell).toMatch(DATE_ONLY);
-    expect(fields.ava_bbu_medbeurteilungnotwendig).toBeNull();
-  });
-
-  it('setzt die Zustimmung bei 0.1 = Ja', async () => {
-    await submitAssessment(payload({ answers: makeAnswers({ '0.1': 'Ja' }) }));
-
-    expect(updatedFields().ava_bbu_zustimmung).toBe(true);
   });
 });

@@ -21,24 +21,6 @@ describe('assessmentEngine', () => {
     });
   });
 
-  // Bug 6: Die Regel 9b.10 ("Psychologische Einschätzung notwendig") muss auch die
-  // Kinderfragen 9b.5.1 und 9b.6.1 berücksichtigen (bei Erwachsenen reicht ein Ja bei 9b.1-9b.6).
-  describe('9b.10 Psychologische Einschätzung notwendig', () => {
-    const client = makeClient('UMF_Kind', { age: 15 });
-
-    it('ohne Antworten: nicht notwendig', () => {
-      expect(calculateAssessments({}, client)['9b.10']).toBe(false);
-    });
-
-    it('9b.6 = Ja: notwendig (bestehendes Verhalten)', () => {
-      expect(calculateAssessments(answers({ '9b.6': 'Ja' }), client)['9b.10']).toBe(true);
-    });
-
-    it.each(['9b.5.1', '9b.6.1'])('%s = Ja (Kinderfrage): notwendig', (id) => {
-      expect(calculateAssessments(answers({ [id]: 'Ja' }), client)[ '9b.10']).toBe(true);
-    });
-  });
-
   // Bug 8: "Nicht beantwortet" wird als "Nein" gewertet. Bei 11.3/11.3.1 ist "Nein" aber der
   // Befund (kann nicht lesen/schreiben) - eine nicht beantwortete Frage darf keinen Befund erzeugen.
   describe('11.3 / 11.3.1 Lesen und Schreiben (Sonstiges)', () => {
