@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { ClientData } from '../services/crmService';
-import { getNextStepId, getQuestionById } from '../services/flowEngine';
+import { getNextStepId, getQuestionById, hasReachedAbbruch } from '../services/flowEngine';
 import { calculateAssessments, calculateQualities } from '../services/assessmentEngine';
 import { calculateProgress } from '../services/progressService';
 
@@ -32,8 +32,17 @@ export const useWizard = (initialData: ClientData | null) => {
   const loading = false;
 
   // Persistence: Save state to localStorage whenever it changes
+  // Bei Abbruch (Button oder ABBRUCH-Ziel, z.B. verweigerte Zustimmung) wird der Zustand verworfen
   useEffect(() => {
     if (clientData) {
+      const isAbbruch = isComplete && (
+        Object.values(answers).some(a => a.answer === 'Abbruch') ||
+        hasReachedAbbruch(clientData.groupId, answers)
+      );
+      if (isAbbruch) {
+        localStorage.removeItem('wizard_state');
+        return;
+      }
       localStorage.setItem('wizard_state', JSON.stringify({
         clientData,
         currentStepId,

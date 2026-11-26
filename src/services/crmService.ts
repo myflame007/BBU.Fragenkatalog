@@ -541,8 +541,9 @@ async function getSiteIdForSubmit(
 type AssessmentUpsertData = {
   ava_name: string;
   ava_bbu_allgemeinebeurteilungdurchgefuhrtam: string;
-  ava_bbu_medbeurteilungnotwendig?: string;
-  ava_bbu_psycheinschatzungsbedarffestgestell?: string;
+  // null/false nur beim Update (Zurücksetzen), beim Anlegen werden die Felder weggelassen
+  ava_bbu_medbeurteilungnotwendig?: string | null;
+  ava_bbu_psycheinschatzungsbedarffestgestell?: string | null;
   ava_bbu_zustimmung?: boolean;
   'ava_bbu_Klient@odata.bind'?: string;
   'ava_bbu_Standort@odata.bind'?: string;
@@ -562,6 +563,9 @@ function buildAssessmentUpdate(
 
   if (payload.assessments['5.9'] || payload.assessments['10a.9']) {
     update.ava_bbu_medbeurteilungnotwendig = today;
+  } else if (!isCreate) {
+    // Beim Update alte Werte einer früheren Speicherung zurücksetzen
+    update.ava_bbu_medbeurteilungnotwendig = null;
   }
 
   if (
@@ -571,6 +575,8 @@ function buildAssessmentUpdate(
     payload.assessments['10e.13']
   ) {
     update.ava_bbu_psycheinschatzungsbedarffestgestell = today;
+  } else if (!isCreate) {
+    update.ava_bbu_psycheinschatzungsbedarffestgestell = null;
   }
 
   // Zustimmungsfragen schliessen sich je nach Flow gegenseitig aus (0.1 = Erwachsene,
@@ -582,6 +588,8 @@ function buildAssessmentUpdate(
     payload.answers['0.3a']?.answer === 'Ja'
   ) {
     update.ava_bbu_zustimmung = true;
+  } else if (!isCreate) {
+    update.ava_bbu_zustimmung = false;
   }
 
   // Question 0.1a selection -> lookup to contact
@@ -602,14 +610,19 @@ async function replaceGeneralCategories(
   assessmentId: string,
   payload: AssessmentSubmitPayload,
 ): Promise<void> {
-  // Raeumt sowohl "Allgemeine Beurteilung"- als auch "Psychische Einschaetzung"-Datensaetze
-  // (Cat_9) dieser Beurteilung auf, damit ein erneuter Submit keine Duplikate anlegt.
+  // Räumt nur die von der App verwalteten Datensätze dieser Beurteilung auf (Typ "Allgemeine
+  // Beurteilung" mit einer Kategorie aus CATEGORY_ID_MAP), damit ein erneuter Submit keine
+  // Duplikate anlegt. Manuell erfasste Kategorien und "Psychische Einschätzung"-Datensätze
+  // (CMS bzw. frühere App-Versionen) bleiben unberührt.
+  const managedCategoryFilter = Array.from(new Set(Object.values(CATEGORY_ID_MAP)))
+    .map(value => `ava_bbu_kategorie eq ${value}`)
+    .join(' or ');
   const existingResult = await Ava_bbu_bedurfniskategoriesService.getAll({
     select: [ava_bbu_bedurfniskategorieMetadata.primaryIdAttribute],
     filter:
       `_ava_beurteilungbesondererbedurfnisseid_value eq ${assessmentId}` +
-      ` and (ava_bbu_typ eq ${ava_bbu_typbedurfniskategorie.AllgemeineBeurteilung}` +
-      ` or ava_bbu_typ eq ${ava_bbu_typbedurfniskategorie.PsychischeEinschtzung})`,
+      ` and ava_bbu_typ eq ${ava_bbu_typbedurfniskategorie.AllgemeineBeurteilung}` +
+      ` and (${managedCategoryFilter})`,
   });
 
   if (existingResult.success && existingResult.data?.length) {

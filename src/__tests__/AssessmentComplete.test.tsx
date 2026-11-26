@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { answers, makeClient } from './helpers';
 
 // Die generierten Services laden das Power-Apps-SDK, das außerhalb des Power-Apps-Hosts nicht lauffähig ist.
@@ -17,6 +17,7 @@ vi.mock('../services/crmService', async (importOriginal) => ({
 }));
 
 import { AssessmentComplete } from '../components/AssessmentComplete';
+import { submitAssessment } from '../services/crmService';
 
 const renderComplete = (groupId: string, given: Record<string, string>) =>
   render(
@@ -61,5 +62,33 @@ describe('AssessmentComplete: Abbruch', () => {
   it('Nein bei einer gewöhnlichen Frage (kein Abbruch-Ziel) lässt Speichern zu', () => {
     renderComplete('ARF_ARM', { '0.1': 'Ja', '5.1': 'Nein' });
     expect(screen.getByText(/Ergebnisse Speichern/)).toBeTruthy();
+  });
+});
+
+describe('AssessmentComplete: gespeicherter Zustand nach dem Speichern', () => {
+  const clickSave = () => fireEvent.click(screen.getByText(/Ergebnisse Speichern/));
+
+  // Bug 9: Nach erfolgreichem Speichern blieb der Wizard-Zustand (Antworten zu Gewalt, LGBTI,
+  // Psyche) im localStorage und konnte später wiederhergestellt werden.
+  it('löscht den gespeicherten Wizard-Zustand nach erfolgreichem Speichern', async () => {
+    vi.mocked(submitAssessment).mockResolvedValue({ success: true, id: 'a0000000-0000-0000-0000-00000000000a' });
+    localStorage.setItem('wizard_state', JSON.stringify({ clientData: makeClient('ARF_ARM'), answers: {} }));
+    renderComplete('ARF_ARM', { '0.1': 'Ja' });
+
+    clickSave();
+
+    await waitFor(() => expect(submitAssessment).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(localStorage.getItem('wizard_state')).toBeNull());
+  });
+
+  it('behält den Zustand, wenn das Speichern fehlschlägt (erneuter Versuch möglich)', async () => {
+    vi.mocked(submitAssessment).mockRejectedValue(new Error('Dataverse nicht erreichbar'));
+    localStorage.setItem('wizard_state', JSON.stringify({ clientData: makeClient('ARF_ARM'), answers: {} }));
+    renderComplete('ARF_ARM', { '0.1': 'Ja' });
+
+    clickSave();
+
+    expect(await screen.findByText(/Dataverse nicht erreichbar/)).toBeTruthy();
+    expect(localStorage.getItem('wizard_state')).not.toBeNull();
   });
 });

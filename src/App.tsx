@@ -156,15 +156,17 @@ function App() {
       const savedState = localStorage.getItem('wizard_state');
 
       // Saved state nur wiederverwenden, wenn es zum aktuellen URL-Klienten passt.
-      // Andere URL-Id => alten State verwerfen, frisch laden.
+      // Keine oder andere URL-Id => alten State verwerfen (Datenschutz), ggf. frisch laden.
       if (savedState) {
         try {
           const parsed = JSON.parse(savedState);
           const savedId = (parsed.clientData?.id || '').replace(/[{}]/g, '').toLowerCase();
           const urlId = (contactId || '').replace(/[{}]/g, '').toLowerCase();
-          if (!urlId || savedId === urlId) {
+          if (urlId && savedId === urlId) {
             const savedAge: number = parsed.clientData?.age ?? 99;
-            if (savedAge >= 14 && savedAge < 18) {
+            // Modal nur für begleitete Minderjährige (wie beim Auto-Start unten)
+            const isAccompaniedMinor = parsed.clientData?.groupId === 'Kind_FAM_ARM_K_ARF_K_UMF_K';
+            if (savedAge >= 14 && savedAge < 18 && isAccompaniedMinor) {
               // Age-Modal auch bei gespeichertem State anzeigen
               const savedClientData: ClientData = parsed.clientData;
               if (!cancelled) {

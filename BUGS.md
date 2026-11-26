@@ -4,7 +4,7 @@ Stand: 2026-11-26. Gefunden durch einen Code-Review (Opus-Subagent), die Punkte 
 am Code bzw. im Katalog nachgeprüft. Vorgehen: **Test-Driven** - erst der fehlschlagende Test,
 dann der Fix, bis alle Tests grün sind (`bun run test`, zusätzlich `bun run lint` und `bun run build`).
 
-Tests liegen in `src/__tests__/` (vitest + jsdom + Testing Library). Bugs 1, 2, 3, 6, 8 sind behoben (noch nicht committet; Katalog-Fixes 1 und 6 stehen noch beim Kunden-Export aus).
+Tests liegen in `src/__tests__/` (vitest + jsdom + Testing Library). Bugs 1, 2, 3, 4, 5, 6, 7, 8, 9 sind behoben (Runde 2 mit 4, 5, 7, 9 noch nicht committet; Katalog-Fixes 1 und 6 stehen noch beim Kunden-Export aus).
 
 | # | Schwere | Titel | Status |
 |---|---------|-------|--------|
@@ -13,10 +13,10 @@ Tests liegen in `src/__tests__/` (vitest + jsdom + Testing Library). Bugs 1, 2, 
 | 3 | kritisch | `ABBRUCH`-Ziel wird wie regulärer Abschluss behandelt | behoben, Tests grün |
 | 6 | hoch | Regel `9b.10` ignoriert `9b.5.1` / `9b.6.1` | behoben, Tests grün |
 | 8 | hoch | „Nicht beantwortet“ bei `11.3`/`11.3.1` gilt als Analphabetismus | behoben, Tests grün |
-| 4 | hoch | `replaceGeneralCategories` löscht fremde Datensätze | offen (braucht crmService-Mocks) |
-| 5 | hoch | Felder der Beurteilung werden beim Update nie zurückgesetzt | offen (braucht crmService-Mocks) |
-| 7 | hoch | Altersgate beim Wiederherstellen prüft die Gruppe nicht | offen |
-| 9 | hoch | Datenschutz: `wizard_state` bleibt im `localStorage` | offen |
+| 4 | hoch | `replaceGeneralCategories` löscht fremde Datensätze | behoben, Tests grün |
+| 5 | hoch | Felder der Beurteilung werden beim Update nie zurückgesetzt | behoben, Tests grün |
+| 7 | hoch | Altersgate beim Wiederherstellen prüft die Gruppe nicht | behoben, Tests grün |
+| 9 | hoch | Datenschutz: `wizard_state` bleibt im `localStorage` | behoben, Tests grün |
 | 10 | hoch | `10e.11`/`10e.11.1` in keinem Flow | offen, **fachlich klären** |
 | 11 | hoch | UMF/uUMF: `10c.2.1` = Nein überspringt Block Zwangsehe | offen, **fachlich klären** |
 
@@ -108,25 +108,33 @@ fangen eine Wiederkehr beim Import sofort ab.
 („Psychische Einschätzung“ aus dem CMS, manuell erfasste „Allgemeine Beurteilung“-Kategorien). Mit Löschrecht
 gehen Fachdaten verloren, ohne Löschrecht scheitert jeder Submit nach bereits erfolgtem Update des Elterndatensatzes.
 **Lösung:** nur löschen, wenn `ava_bbu_typ = AllgemeineBeurteilung` **und** `ava_bbu_kategorie` in den Werten
-von `CATEGORY_ID_MAP` liegt. Test mit gemockten `Ava_bbu_bedurfniskategoriesService`/`...Beurteilung...Service`.
+von `CATEGORY_ID_MAP` liegt (serverseitiger Filter oder clientseitig mit zusätzlichen Select-Feldern).
+**Entscheidung:** Datensätze vom Typ „Psychische Einschätzung“ werden nicht mehr gelöscht (die App legt sie seit
+e8fe1ff nicht mehr an; sie stammen aus dem CMS bzw. von früheren App-Versionen - ggf. fachlich nachprüfen).
+**Tests:** `crmService.submit.test.ts` (Fake-Backend mit OData-Filter in `odataFake.ts`).
 
 ### 5. Felder der Beurteilung werden beim Update nie zurückgesetzt
 `src/services/crmService.ts` (~Z. 563-585, `buildAssessmentUpdate`). `ava_bbu_medbeurteilungnotwendig`,
 `ava_bbu_psycheinschatzungsbedarffestgestell`, `ava_bbu_zustimmung` werden nur gesetzt, wenn wahr. Alte Werte
-bleiben bei erneutem Submit stehen. **Lösung:** beim Update explizit `null`/`false` schreiben.
+bleiben bei erneutem Submit stehen. **Lösung:** beim Update explizit `null` (Datumsfelder) bzw. `false` (Zustimmung) schreiben; beim Anlegen
+bleibt es bei „nur setzen, wenn wahr“. **Tests:** `crmService.submit.test.ts`.
 
 ### 7. Altersgate beim Wiederherstellen prüft die Gruppe nicht
 `src/App.tsx` (~Z. 166-174). Beim Wiederherstellen aus `wizard_state` fehlt die Prüfung
 `groupId === 'Kind_FAM_ARM_K_ARF_K_UMF_K'` (vorhanden in ~Z. 203). 14-17-jährige UMF/uUMF landen im
 Eltern-oder-direkt-Dialog; „direkt“ wechselt auf `Kind_14plus` → `cat_1a` statt `cat_1b`.
-**Lösung:** gleiche Gruppenprüfung; gespeicherten Stand mit gewählter Gruppe direkt fortsetzen.
+**Lösung:** gleiche Gruppenprüfung wie in der Auto-Start-Logik (nur begleitete Minderjährige bekommen das Gate).
+**Tests:** `App.test.tsx`.
 
 ### 9. Datenschutz: `wizard_state` bleibt im `localStorage`
 `src/hooks/useWizard.ts`, `src/App.tsx` (~Z. 165, `!urlId || savedId === urlId`). Der Zustand wird nach Speichern
 und nach „Abbrechen“ nicht gelöscht; ohne `contactId` in der URL wird der letzte Klient samt Antworten
 wiederhergestellt (mit `beurteilungId` aus der URL kann der Submit in eine fremde Beurteilung schreiben).
-**Lösung:** nach erfolgreichem Submit und bei Abbruch löschen; nur bei exakt passender Kontakt-ID wiederherstellen;
-optional `sessionStorage`.
+**Lösung:** (a) nach erfolgreichem Submit löschen (bei Fehlschlag behalten), (b) bei Abbruch - Button und
+verweigerte Zustimmung - löschen, (c) nur bei exakt passender Kontakt-ID aus der URL wiederherstellen, sonst
+verwerfen. **Folge zu (c):** Ein Reload nach manuellem Start (ManualStartForm, ohne Kontakt-ID in der URL)
+stellt den Stand nicht mehr her - bewusst in Kauf genommen. **Tests:** `useWizard.test.ts`,
+`AssessmentComplete.test.tsx`, `App.test.tsx`.
 
 ### 10. `10e.11`/`10e.11.1` stehen in keinem Flow - fachlich klären
 `10e.13` („Psychologische Betreuung empfohlen“) kann nie true werden. Frage nach `10e.10` (Erwachsene) bzw.
@@ -140,6 +148,9 @@ Ziel evtl. `10d.1`. **Erst fachlich bestätigen.**
 
 ## Unbestätigt (zu prüfen)
 
+- **Neu durch Fix 5:** Jedes Update setzt `ava_bbu_zustimmung` auf `false`, wenn keine der Fragen `0.1`/`01.1`/`0.3a` mit Ja beantwortet ist. Bei Kind_FAM (`0.3a` steht in keinem Flow) überschreibt das eine anderweitig gesetzte Zustimmung. Zusammen mit dem `0.3a`-Punkt klären.
+- **Zu Fix 9:** Verworfene Daten des vorigen Klienten bleiben bis zum nächsten Start im Speicher von `useWizard` (nur über den Admin-Bereich sichtbar).
+- **Zu Fix 4:** Alte „Psychische Einschätzung“-Datensätze früherer App-Versionen bleiben jetzt stehen - fachlich bestätigen.
 - `1b.14` zählt „Nein“ auch bei `1b.11`/`1b.12` (dort bedeutet Nein „kein Risiko“) → Risiko würde fast immer gesetzt.
 - `0.3a` (Zustimmung der Eltern) steht in keinem Flow → `ava_bbu_zustimmung` wird bei Kind_FAM nie gesetzt.
 - Ohne `beurteilungId` aktualisiert `submitAssessment` immer die letzte Beurteilung des Kontakts (egal wie alt/Status).

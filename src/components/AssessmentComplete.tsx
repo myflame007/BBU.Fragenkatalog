@@ -55,7 +55,11 @@ export const AssessmentComplete: React.FC<Props> = ({ answers, assessments, qual
         clientData,
         exportData,
       });
-      if (result.success) setSubmittedId(result.id || null);
+      if (result.success) {
+        setSubmittedId(result.id || null);
+        // Gespeicherten Wizard-Zustand (sensible Antworten) erst nach erfolgreichem Speichern verwerfen
+        localStorage.removeItem('wizard_state');
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       setSubmitError(msg);
